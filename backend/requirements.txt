@@ -3,12 +3,14 @@ fastapi==0.115.0
 uvicorn[standard]==0.30.6
 
 # Validation & config
-pydantic==2.8.2
+pydantic==2.12.5
 pydantic-settings==2.4.0
 
 # Database
 SQLAlchemy==2.0.34
 aiosqlite==0.20.0
+asyncpg==0.30.0
+greenlet==3.2.4
 
 # Security / encryption
 cryptography==43.0.1
@@ -16,11 +18,13 @@ cryptography==43.0.1
 # Computer Vision
 opencv-python==4.10.0.84
 mediapipe==0.10.14
+insightface==0.7.3
+onnxruntime==1.24.3
 
 # Audio processing
 librosa==0.9.2
 soundfile==0.12.1
-numpy==1.26.4
+numpy==2.4.3
 resemblyzer==0.1.1.dev0
 setuptools<81
 

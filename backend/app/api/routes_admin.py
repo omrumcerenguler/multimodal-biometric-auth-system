@@ -4,6 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+from app.core.security import hash_password
 from app.db.models import User
 from app.db.session import get_session
 from app.domain.schemas import CreateUserRequest, CreateUserResponse
@@ -24,9 +26,13 @@ async def create_user(
     if existing_user is not None:
         raise HTTPException(status_code=400, detail="USERNAME_ALREADY_EXISTS")
 
+    password_value = req.password
+    if not settings.ALLOW_PLAINTEXT_PASSWORDS_FOR_TESTING:
+        password_value = hash_password(req.password)
+
     new_user = User(
         username=req.username,
-        password_hash=req.password,
+        password_hash=password_value,
         role=req.role,
         is_active=True,
     )

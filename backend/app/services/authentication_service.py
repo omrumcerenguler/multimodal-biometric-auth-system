@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Optional, Tuple
-
 import numpy as np
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.db.models import User, BiometricData
+from app.core.security import hash_password, is_password_hash, verify_password
+from app.db.models import BiometricData, User
 from app.services.eye_state_detector import EyeStateDetector
 from app.services.face_processor import FaceProcessor
 from app.services.fusion import fuse
-from app.services.voice_processor import VoiceProcessor, VoiceFeatures
-
+from app.services.voice_processor import VoiceFeatures, VoiceProcessor
 
 FACE_TEMPLATE_TYPE_BY_POSE = {
     "center": "face_feature_center",
@@ -69,9 +67,7 @@ class AuthenticationService:
         username: str,
         password: str,
     ) -> dict:
-        result = await session.execute(
-            select(User).where(User.username == username)
-        )
+        result = await session.execute(select(User).where(User.username == username))
         user = result.scalar_one_or_none()
 
         if user is None:
@@ -86,11 +82,17 @@ class AuthenticationService:
                 "message": "USER_INACTIVE",
             }
 
-        if user.password_hash != password:
+        if not verify_password(password, user.password_hash):
             return {
                 "success": False,
                 "message": "INVALID_PASSWORD",
             }
+
+        if not settings.ALLOW_PLAINTEXT_PASSWORDS_FOR_TESTING and not is_password_hash(
+            user.password_hash
+        ):
+            user.password_hash = hash_password(password)
+            await session.commit()
 
         return {
             "success": True,
@@ -101,7 +103,7 @@ class AuthenticationService:
 
     # ---------------- Face embedding ----------------
 
-    def extract_face_embedding(self, face_img: np.ndarray) -> Optional[np.ndarray]:
+    def extract_face_embedding(self, face_img: np.ndarray) -> np.ndarray | None:
         try:
             vec = self.face.extract_embedding(face_img)
             if vec is None:
@@ -115,7 +117,9 @@ class AuthenticationService:
         except Exception:
             return None
 
-    def extract_face_embedding_and_pose(self, face_img: np.ndarray) -> Tuple[Optional[np.ndarray], Optional[float]]:
+    def extract_face_embedding_and_pose(
+        self, face_img: np.ndarray
+    ) -> tuple[np.ndarray | None, float | None]:
         try:
             vec, nose_x_ratio = self.face.extract_embedding_and_pose(face_img)
             if vec is None:
@@ -129,7 +133,7 @@ class AuthenticationService:
         except Exception:
             return None, None
 
-    def count_faces(self, face_img: np.ndarray) -> Optional[int]:
+    def count_faces(self, face_img: np.ndarray) -> int | None:
         try:
             return int(self.face.count_faces(face_img))
         except Exception:
@@ -137,7 +141,7 @@ class AuthenticationService:
 
     # ---------------- Voice embedding ----------------
 
-    def extract_voice_embedding(self, audio: np.ndarray, sr: int) -> Optional[np.ndarray]:
+    def extract_voice_embedding(self, audio: np.ndarray, sr: int) -> np.ndarray | None:
         try:
             vec = self.voice.extract_embedding(audio, sr)
             vec = np.asarray(vec, dtype=np.float32).reshape(-1)
@@ -388,7 +392,7 @@ class AuthenticationService:
         self,
         session: AsyncSession,
         user_id: int,
-    ) -> Optional[np.ndarray]:
+    ) -> np.ndarray | None:
         result = await session.execute(
             select(BiometricData).where(
                 BiometricData.user_id == user_id,
@@ -411,7 +415,7 @@ class AuthenticationService:
         session: AsyncSession,
         user_id: int,
         pose: str = "center",
-    ) -> Optional[np.ndarray]:
+    ) -> np.ndarray | None:
         pose_key = (pose or "center").strip().lower()
         type_candidates: list[str] = []
 
@@ -448,7 +452,7 @@ class AuthenticationService:
         self,
         session: AsyncSession,
         user_id: int,
-    ) -> Optional[np.ndarray]:
+    ) -> np.ndarray | None:
         # Prefer center-specific template; fall back to legacy template.
         result = await session.execute(
             select(BiometricData).where(
@@ -463,7 +467,9 @@ class AuthenticationService:
             return None
 
         by_type = {row.type: row for row in rows}
-        preferred = by_type.get(FACE_TEMPLATE_TYPE_BY_POSE["center"]) or by_type.get(LEGACY_FACE_TEMPLATE_TYPE)
+        preferred = by_type.get(FACE_TEMPLATE_TYPE_BY_POSE["center"]) or by_type.get(
+            LEGACY_FACE_TEMPLATE_TYPE
+        )
         if not preferred or not preferred.enc_feature_blob:
             return None
 
@@ -567,9 +573,9 @@ class AuthenticationService:
     async def verify(
         self,
         session: AsyncSession,
-        face_img: Optional[np.ndarray],
-        audio: Optional[np.ndarray],
-        sr: Optional[int],
+        face_img: np.ndarray | None,
+        audio: np.ndarray | None,
+        sr: int | None,
     ) -> dict:
         if face_img is None:
             return {
